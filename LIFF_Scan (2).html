@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>สแกนสินค้า - FlowPro Stock</title>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root {
+    --green: #06C755;
+    --green-dark: #029F6C;
+    --blue: #2F80ED;
+    --orange: #FF6B35;
+    --purple: #8B5CF6;
+    --ink: #1A1A2E;
+    --sub: #5B6178;
+    --bg: #F5F7FA;
+    --danger: #FF3B30;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Sarabun", sans-serif;
+    color: var(--ink);
+    overscroll-behavior: none;
+  }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  /* Header */
+  #header {
+    background: linear-gradient(135deg, var(--green), var(--green-dark));
+    color: #fff;
+    padding: 14px 16px 12px;
+    flex: 0 0 auto;
+  }
+  #header h1 { font-size: 16px; margin: 0 0 10px; font-weight: bold; }
+
+  /* Mode tabs */
+  #tabs {
+    display: flex;
+    background: rgba(255,255,255,0.22);
+    border-radius: 12px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .tab {
+    flex: 1;
+    text-align: center;
+    padding: 8px 2px;
+    font-size: 12px;
+    border-radius: 9px;
+    color: #fff;
+    opacity: 0.85;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .tab.active { background: #fff; color: var(--green-dark); font-weight: bold; opacity: 1; }
+
+  /* Camera area */
+  #camWrap {
+    position: relative;
+    flex: 1 1 auto;
+    background: #000;
+    overflow: hidden;
+    min-height: 0;
+  }
+  #reader { width: 100%; height: 100%; }
+  #reader video { object-fit: cover; width: 100% !important; height: 100% !important; }
+
+  #scanFrame {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #scanFrame .box {
+    width: 74%; max-width: 320px; aspect-ratio: 3 / 2;
+    border: 3px solid #fff;
+    border-radius: 16px;
+    box-shadow: 0 0 0 2000px rgba(0,0,0,0.35);
+  }
+
+  #torchBtn {
+    position: absolute; top: 12px; right: 12px;
+    width: 42px; height: 42px; border-radius: 50%;
+    background: rgba(0,0,0,0.45);
+    color: #fff; border: none; font-size: 18px;
+    display: none; align-items: center; justify-content: center;
+  }
+  #torchBtn.show { display: flex; }
+
+  #camStatus {
+    position: absolute; bottom: 14px; left: 0; right: 0;
+    text-align: center; color: #fff; font-size: 12px;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+  }
+
+  /* Bottom sheet (result / form) */
+  #sheet {
+    flex: 0 0 auto;
+    background: #fff;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -4px 20px rgba(0,0,0,0.08);
+    padding: 16px 18px calc(16px + env(safe-area-inset-bottom));
+    display: none;
+  }
+  #sheet.show { display: block; }
+
+  .codeRow {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--bg); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px;
+  }
+  .codeRow .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); flex: 0 0 auto; }
+  .codeRow .code { font-weight: bold; font-size: 15px; word-break: break-all; flex: 1; }
+
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--sub); margin-bottom: 4px; }
+  .field input, .field textarea {
+    width: 100%; border: 1px solid #E5E8EF; border-radius: 10px;
+    padding: 10px 12px; font-size: 15px; font-family: inherit;
+    background: #fff; color: var(--ink);
+  }
+  .field textarea { resize: none; min-height: 44px; }
+
+  .qtyStepper { display: flex; align-items: center; gap: 8px; }
+  .qtyStepper button {
+    width: 40px; height: 40px; border-radius: 10px; border: none;
+    background: var(--bg); font-size: 20px; font-weight: bold; color: var(--ink);
+  }
+  .qtyStepper input { text-align: center; flex: 1; }
+
+  .signToggle { display: flex; gap: 8px; margin-bottom: 12px; }
+  .signToggle button {
+    flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #E5E8EF;
+    background: #fff; font-weight: bold; font-size: 14px; color: var(--sub);
+  }
+  .signToggle button.active.plus { background: #E9FBF3; border-color: var(--green); color: var(--green-dark); }
+  .signToggle button.active.minus { background: #FFEFEA; border-color: var(--danger); color: var(--danger); }
+
+  .btnRow { display: flex; gap: 10px; }
+  .btn {
+    flex: 1; border: none; border-radius: 12px; padding: 13px; font-size: 15px;
+    font-weight: bold; cursor: pointer;
+  }
+  .btn.secondary { background: var(--bg); color: var(--sub); }
+  .btn.primary { background: var(--green); color: #fff; }
+  .btn.primary:disabled { background: #C7D9FA; color: #fff; }
+
+  #toast {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    background: rgba(26,26,46,0.92); color: #fff; padding: 10px 18px;
+    border-radius: 30px; font-size: 13px; z-index: 999; display: none;
+    max-width: 88%; text-align: center;
+  }
+  #toast.show { display: block; }
+
+  #fallbackNotice {
+    display: none; padding: 14px 16px; background: #FFF6E5; color: #8A6100;
+    font-size: 12px; text-align: center; flex: 0 0 auto;
+  }
+  #fallbackNotice.show { display: block; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="header">
+    <h1>📷 สแกนสินค้า</h1>
+    <div id="tabs">
+      <div class="tab active" data-mode="search">🔍 ค้นหา</div>
+      <div class="tab" data-mode="receive">📥 รับเข้า</div>
+      <div class="tab" data-mode="dispatch">📤 จ่ายออก</div>
+      <div class="tab" data-mode="adjust">🛠️ ปรับปรุง</div>
+    </div>
+  </div>
+
+  <div id="fallbackNotice">⚠️ กรุณาเปิดหน้านี้ผ่านแอป LINE เพื่อให้ส่งผลสแกนกลับเข้าแชทได้อัตโนมัติ</div>
+
+  <div id="camWrap">
+    <div id="reader"></div>
+    <div id="scanFrame"><div class="box"></div></div>
+    <button id="torchBtn">🔦</button>
+    <div id="camStatus">เล็งกล้องไปที่บาร์โค้ดหรือ QR โค้ดของสินค้า</div>
+  </div>
+
+  <div id="sheet">
+    <div class="codeRow">
+      <div class="dot"></div>
+      <div class="code" id="scannedCode">-</div>
+    </div>
+
+    <div id="qtyBlock" style="display:none;">
+      <div class="field">
+        <label id="qtyLabel">จำนวน</label>
+        <div class="qtyStepper">
+          <button type="button" id="qtyMinus">−</button>
+          <input type="number" id="qtyInput" inputmode="numeric" value="1" min="1">
+          <button type="button" id="qtyPlus">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="adjustBlock" style="display:none;">
+      <div class="signToggle">
+        <button type="button" id="signPlus" class="active plus">➕ เพิ่มเข้า</button>
+        <button type="button" id="signMinus" class="minus">➖ ตัดออก</button>
+      </div>
+      <div class="field">
+        <label>จำนวน</label>
+        <div class="qtyStepper">
+          <button type="button" id="adjMinus">−</button>
+          <input type="number" id="adjQtyInput" inputmode="numeric" value="1" min="1">
+          <button type="button" id="adjPlus">+</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>หมายเหตุ</label>
+        <textarea id="noteInput" placeholder="เช่น ของหาย, นับสต๊อกใหม่, สินค้าเสียหาย"></textarea>
+      </div>
+    </div>
+
+    <div class="btnRow">
+      <button class="btn secondary" id="rescanBtn">🔄 สแกนใหม่</button>
+      <button class="btn primary" id="confirmBtn">✅ ยืนยัน</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+  const LIFF_ID = "2011089241-wuPQtB8n"; // *** ถ้า LIFF ID จริงของคุณไม่ใช่ตัวนี้ ให้แก้เป็นค่าที่ถูกต้อง (ดูได้จาก LINE Developers Console > แท็บ LIFF) ***
+  const MODE_LABEL = { search: 'ค้นหา', receive: 'รับเข้า', dispatch: 'จ่ายออก', adjust: 'ปรับปรุง' };
+  let currentMode = 'search';
+  let lastCode = null;
+  let html5QrCode = null;
+  let scanning = false;
+  let inLiffClient = false;
+  let torchOn = false;
+  let adjustSign = '+';
+
+  function toast(msg, ms) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._h);
+    toast._h = setTimeout(() => t.classList.remove('show'), ms || 2200);
+  }
+
+  function vibrate() { if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} } }
+
+  // ---------- Tabs ----------
+  document.querySelectorAll('.tab').forEach(el => {
+    el.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      el.classList.add('active');
+      currentMode = el.dataset.mode;
+      updateSheetForMode();
+    });
+  });
+
+  function updateSheetForMode() {
+    document.getElementById('qtyBlock').style.display = (currentMode === 'receive' || currentMode === 'dispatch') ? 'block' : 'none';
+    document.getElementById('adjustBlock').style.display = (currentMode === 'adjust') ? 'block' : 'none';
+    document.getElementById('qtyLabel').textContent = currentMode === 'receive' ? 'จำนวนที่รับเข้า' : 'จำนวนที่จ่ายออก';
+  }
+
+  // ---------- Qty steppers ----------
+  function bindStepper(minusId, plusId, inputId, min) {
+    const input = document.getElementById(inputId);
+    document.getElementById(minusId).addEventListener('click', () => {
+      input.value = Math.max(min, (parseInt(input.value, 10) || 0) - 1);
+    });
+    document.getElementById(plusId).addEventListener('click', () => {
+      input.value = (parseInt(input.value, 10) || 0) + 1;
+    });
+  }
+  bindStepper('qtyMinus', 'qtyPlus', 'qtyInput', 1);
+  bindStepper('adjMinus', 'adjPlus', 'adjQtyInput', 1);
+
+  document.getElementById('signPlus').addEventListener('click', () => {
+    adjustSign = '+';
+    document.getElementById('signPlus').classList.add('active');
+    document.getElementById('signMinus').classList.remove('active');
+  });
+  document.getElementById('signMinus').addEventListener('click', () => {
+    adjustSign = '-';
+    document.getElementById('signMinus').classList.add('active');
+    document.getElementById('signPlus').classList.remove('active');
+  });
+
+  // ---------- Scanner ----------
+  // เป็นจุดกลางที่ตัดสินใจ: ถ้าเปิดในแอป LINE ใช้กล้อง native ของ LINE (liff.scanCodeV2)
+  // ถ้าเปิดนอกแอป LINE (เช่น Chrome ตอนทดสอบ) ใช้ html5-qrcode แทน
+  function startScanner() {
+    if (inLiffClient) {
+      document.getElementById('reader').innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:center;height:100%;">' +
+        '<button id="openNativeScan" style="padding:16px 28px;border-radius:30px;border:none;background:#06C755;color:#fff;font-size:16px;font-weight:bold;">📷 เปิดกล้องสแกน</button>' +
+        '</div>';
+      document.getElementById('camStatus').textContent = 'แตะที่ปุ่มเพื่อเปิดสแกนเนอร์ของ LINE';
+      document.getElementById('openNativeScan').addEventListener('click', openNativeScanner);
+      openNativeScanner();
+    } else {
+      startScannerFallback();
+    }
+  }
+
+  function openNativeScanner() {
+    document.getElementById('camStatus').textContent = 'กำลังเรียก liff.scanCodeV2() ...';
+    liff.scanCodeV2().then(result => {
+      if (result && result.value) {
+        vibrate();
+        lastCode = result.value.trim();
+        document.getElementById('scannedCode').textContent = lastCode;
+        document.getElementById('sheet').classList.add('show');
+      } else {
+        document.getElementById('camStatus').textContent = 'scanCodeV2 คืนค่าว่าง (ผู้ใช้อาจกดยกเลิก)';
+      }
+    }).catch(err => {
+      console.error(err);
+      const msg = (err && (err.message || err.code)) ? (err.message || err.code) : JSON.stringify(err);
+      document.getElementById('camStatus').textContent = '⚠️ scanCodeV2 error: ' + msg;
+      toast('⚠️ เปิดสแกนเนอร์ไม่สำเร็จ: ' + msg, 6000);
+    });
+  }
+
+  // fallback สำหรับทดสอบนอกแอป LINE เท่านั้น (html5-qrcode)
+  function startScannerFallback() {
+    if (scanning) return;
+    document.getElementById('reader').innerHTML = '';
+
+    html5QrCode = new Html5Qrcode("reader", {
+      formatsToSupport: [
+        Html5QrcodeSupportedFormats.QR_CODE,
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.CODABAR,
+        Html5QrcodeSupportedFormats.ITF
+      ],
+      verbose: false
+    });
+
+    html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 260, height: 170 } },
+      onScanSuccess,
+      () => {}
+    ).then(() => {
+      scanning = true;
+      document.getElementById('camStatus').textContent = 'เล็งกล้องไปที่บาร์โค้ดหรือ QR โค้ดของสินค้า';
+      checkTorchSupport();
+    }).catch(err => {
+      document.getElementById('camStatus').textContent = '⚠️ เปิดกล้องไม่สำเร็จ กรุณาอนุญาตการใช้กล้อง';
+      console.error(err);
+    });
+  }
+
+  function stopScanner() {
+    if (html5QrCode && scanning) {
+      html5QrCode.stop().then(() => html5QrCode.clear()).catch(() => {});
+    }
+    scanning = false;
+  }
+
+  function onScanSuccess(decodedText) {
+    if (!scanning) return;
+    vibrate();
+    lastCode = decodedText.trim();
+    stopScanner();
+    document.getElementById('scannedCode').textContent = lastCode;
+    document.getElementById('sheet').classList.add('show');
+  }
+
+  // ปุ่ม "สแกนใหม่" — มี listener เดียวเท่านั้น เรียก startScanner() ตัวกลาง
+  document.getElementById('rescanBtn').addEventListener('click', () => {
+    document.getElementById('sheet').classList.remove('show');
+    startScanner();
+  });
+
+  // ---------- Torch (ใช้ได้เฉพาะโหมด fallback / html5-qrcode) ----------
+  function checkTorchSupport() {
+    try {
+      const track = html5QrCode.getRunningTrackCameraCapabilities();
+      if (track && track.torchFeature && track.torchFeature().isSupported()) {
+        document.getElementById('torchBtn').classList.add('show');
+      }
+    } catch (e) {}
+  }
+  document.getElementById('torchBtn').addEventListener('click', () => {
+    if (!html5QrCode) return;
+    torchOn = !torchOn;
+    try {
+      html5QrCode.applyVideoConstraints({ advanced: [{ torch: torchOn }] });
+    } catch (e) {}
+  });
+
+  // ---------- Confirm / send ----------
+  document.getElementById('confirmBtn').addEventListener('click', () => {
+    if (!lastCode) return;
+    let text = '';
+
+    if (currentMode === 'search') {
+      text = lastCode;
+    } else if (currentMode === 'receive' || currentMode === 'dispatch') {
+      const qty = parseInt(document.getElementById('qtyInput').value, 10) || 0;
+      if (qty <= 0) { toast('กรุณาระบุจำนวนให้ถูกต้อง'); return; }
+      text = `${MODE_LABEL[currentMode]} ${lastCode} ${qty}`;
+    } else if (currentMode === 'adjust') {
+      const qty = parseInt(document.getElementById('adjQtyInput').value, 10) || 0;
+      if (qty <= 0) { toast('กรุณาระบุจำนวนให้ถูกต้อง'); return; }
+      const note = document.getElementById('noteInput').value.trim() || 'สแกนปรับปรุงสต๊อก';
+      text = `ปรับปรุง ${lastCode} ${adjustSign}${qty} ${note}`;
+    }
+
+    sendToChat(text);
+  });
+
+  function sendToChat(text) {
+    if (!inLiffClient) {
+      toast('โหมดทดสอบ (ไม่ได้เปิดผ่าน LINE): ' + text, 4000);
+      return;
+    }
+    const btn = document.getElementById('confirmBtn');
+    btn.disabled = true;
+    btn.textContent = 'กำลังส่ง...';
+
+    liff.sendMessages([{ type: 'text', text: text }])
+      .then(() => {
+        liff.closeWindow();
+      })
+      .catch(err => {
+        console.error(err);
+        toast('⚠️ ส่งข้อความไม่สำเร็จ กรุณาลองใหม่');
+        btn.disabled = false;
+        btn.textContent = '✅ ยืนยัน';
+      });
+  }
+
+  // ---------- Init ----------
+  window.addEventListener('load', () => {
+    if (!LIFF_ID) {
+      document.getElementById('fallbackNotice').classList.add('show');
+      startScanner();
+      return;
+    }
+    document.getElementById('camStatus').textContent = 'กำลัง liff.init() ...';
+    liff.init({ liffId: LIFF_ID }).then(() => {
+      inLiffClient = liff.isInClient();
+      document.getElementById('camStatus').textContent = 'liff.init สำเร็จ | inLiffClient = ' + inLiffClient;
+      if (!inLiffClient) {
+        document.getElementById('fallbackNotice').classList.add('show');
+      }
+      startScanner();
+    }).catch(err => {
+      console.error(err);
+      const msg = (err && (err.message || err.code)) ? (err.message || err.code) : JSON.stringify(err);
+      document.getElementById('camStatus').textContent = '⚠️ liff.init error: ' + msg;
+      document.getElementById('fallbackNotice').classList.add('show');
+      startScanner();
+    });
+  });
+</script>
+</body>
+</html>
